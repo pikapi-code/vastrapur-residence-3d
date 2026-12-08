@@ -124,7 +124,7 @@ function makeSky(scale) {
   u.sunPosition.value.copy(SUN);
   return s;
 }
-scene.add(makeSky(900));
+scene.add(makeSky(380));
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene(); envScene.add(makeSky(10));
 scene.environment = pmrem.fromScene(envScene).texture;
@@ -188,7 +188,7 @@ const COLOURS = {'Interior Plaster': 0xcfc6b8, 'Floor Stone': 0xa89d8c, 'Concret
 
 
 // ---- camera, orbit controls and the places to go
-const camera = new THREE.PerspectiveCamera(40, 1, 0.06, 1400);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.06, 800);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 0.6; controls.maxDistance = 90;
@@ -470,6 +470,9 @@ renderer.setAnimationLoop(now => {
   else controls.update();
   if (!dirty) return;
   dirty = false;
+  // keep the near plane as far out as the view allows: depth precision is what stops distant surfaces flickering
+  const near = mode === 'walk' || (tween && tween.dur) ? 0.05 : THREE.MathUtils.clamp(camera.position.distanceTo(controls.target) * 0.03, 0.08, 1.2);
+  if (Math.abs(near - camera.near) > 1e-3) { camera.near = near; camera.updateProjectionMatrix(); }
   renderer.render(scene, camera);
 });
 }
