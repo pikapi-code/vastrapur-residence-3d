@@ -72,7 +72,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
-const DPR = Math.min(devicePixelRatio, 1.5);
+const DPR = Math.min(devicePixelRatio, 1.25);
 renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -236,6 +236,7 @@ function onModel(gltf) {
     let clear = m.transparent || m.opacity < 1;
     if (clear) m.depthWrite = false;
     if (m.name === 'Glass') { m.side = THREE.DoubleSide; m.envMapIntensity = 1.4; }
+    if (m.transmission > 0) m.transmission = 0; // transmission re-renders the whole scene every frame
     if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; clear = true; }
     mesh.castShadow = !clear;
     mesh.receiveShadow = true;
