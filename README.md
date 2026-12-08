@@ -11,7 +11,7 @@ An interactive 3D viewer for the Vastrapur Residence: a ground + 2 floor house w
 
 ## How it's built
 - A static site with no build step: `index.html` loads [three.js](https://threejs.org) r160 from jsDelivr.
-- `house.json` holds the model, exported from Blender as glTF. It contains the glTF JSON plus its binary buffer as base64, and the page reassembles it into a GLB in memory.
+- `house.glb` (desktop) and `house_m.glb` (phones) hold the model. The house, furniture and site are baked in Blender Cycles (daylight, bounced light, soft shadows, real materials) into one texture per floor; glass, water and trees are lit live.
 - Each object carries a `level` tag (`site`, `facade`, `GF`, `1F`, `2F`, `TF`), which drives the floor toggles.
 
 ## Deploy

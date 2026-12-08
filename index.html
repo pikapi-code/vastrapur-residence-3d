@@ -109,15 +109,14 @@ const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreferen
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.62;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.shadowMap.autoUpdate = false; // static scene: shadows are redrawn only when floors change
+// lighting and shadows of the house are baked in Blender Cycles; only trees, glass and water are lit live
+renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 const B = (x, y, z) => new THREE.Vector3(x, z, -y); // Blender (z up) to three (y up)
 
 // ---- sky, sun and matching reflections
-const SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(215));
+const SUN = new THREE.Vector3(-0.6824, 0.6157, -0.394); // same sun as the Cycles bake
 function makeSky(scale) {
   const s = new Sky(); s.scale.setScalar(scale);
   const u = s.material.uniforms;
@@ -131,10 +130,6 @@ const envScene = new THREE.Scene(); envScene.add(makeSky(10));
 scene.environment = pmrem.fromScene(envScene).texture;
 scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b6152, 0.75));
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
-sun.castShadow = true;
-sun.shadow.mapSize.setScalar(SMALL_GPU ? 2048 : 4096);
-sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
-Object.assign(sun.shadow.camera, {left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 120});
 scene.add(sun, sun.target);
 
 // ---- procedural surface detail, projected from world position (the model has no UV maps)
@@ -190,10 +185,7 @@ const PATS = {'Concrete Grey': 1, 'Plinth Dark': 1, 'Floor Stone': 2, 'Stone Top
   'Interior Plaster': 7, 'Neighbour Plaster': 7, 'Walnut': 8, 'Oak': 8, 'Bark': 8, 'Palm Bark': 8};
 const COLOURS = {'Interior Plaster': 0xcfc6b8, 'Floor Stone': 0xa89d8c, 'Concrete Grey': 0x5a5a55, 'Plinth Dark': 0x3c3c39, 'Grass': 0x4f6a2c, 'Paving': 0xb4b0a6, 'Deck Wood': 0x8a5a36, 'Wood Soffit': 0x9a6a40};
 
-const ground = new THREE.Mesh(new THREE.CircleGeometry(160, 64), new THREE.MeshStandardMaterial({color: 0x6f7a55, roughness: 1}));
-texture(ground.material, 5);
-ground.rotation.x = -Math.PI / 2; ground.position.y = -0.03; ground.receiveShadow = true;
-scene.add(ground);
+
 
 // ---- camera, orbit controls and the places to go
 const camera = new THREE.PerspectiveCamera(40, 1, 0.06, 1400);
@@ -289,7 +281,7 @@ function showFloors(f) {
     const lv = o.userData.level;
     o.visible = lv === 'site' || (lv === 'facade' ? f === 'all' : LEVELS.indexOf(lv) <= top);
   }
-  renderer.shadowMap.needsUpdate = true; wake();
+  wake();
 }
 function press(groupId, btn) { for (const b of document.querySelectorAll('#' + groupId + ' button')) b.setAttribute('aria-pressed', String(b === btn)); }
 document.getElementById('floors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { press('floors', b); showFloors(b.dataset.f); } });
@@ -408,76 +400,64 @@ function walkStep(dt) {
   if (eyeY !== null && Math.abs(camera.position.y - eyeY) > 0.002) { camera.position.y += (eyeY - camera.position.y) * Math.min(1, dt * 10); wake(); }
 }
 
-// ---- load: house.json = {gltf, bin(base64)}, rebuilt into a GLB in memory
+// ---- load the baked model (phones get the version with 2048px textures)
 const lt = document.getElementById('lt'), lb = document.getElementById('lb');
-const TOTAL = 3229740;
-async function fetchModel() {
-  const res = await fetch('house.json');
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const t = +res.headers.get('Content-Length') || TOTAL;
-  const reader = res.body.getReader(); const parts = []; let n = 0;
-  for (;;) {
-    const {done, value} = await reader.read(); if (done) break;
-    parts.push(value); n += value.length;
-    const tt = Math.max(t, n);
-    lb.style.width = Math.min(100, n / tt * 100).toFixed(0) + '%';
-    lt.textContent = 'Loading the model… ' + (n / 1048576).toFixed(1) + ' of ' + (tt / 1048576).toFixed(1) + ' MB';
-  }
-  const data = JSON.parse(await new Blob(parts).text());
-  const raw = atob(data.bin), bin = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
-  const js = new TextEncoder().encode(JSON.stringify(data.gltf));
-  const jl = (js.length + 3) & ~3, bl = (bin.length + 3) & ~3;
-  const glb = new Uint8Array(28 + jl + bl), dv = new DataView(glb.buffer);
-  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, glb.length, true);
-  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4E4F534A, true);
-  glb.fill(0x20, 20, 20 + jl); glb.set(js, 20);
-  dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004E4942, true); glb.set(bin, 28 + jl);
-  return glb.buffer;
-}
+const FILE = SMALL_GPU ? 'house_m.glb' : 'house.glb';
 function onFail(err) { lt.textContent = 'The model could not load. Reload the page to try again.'; console.error(err); }
+const glass = new THREE.MeshStandardMaterial({color: 0xdde8e8, metalness: 0.1, roughness: 0.02, transparent: true, opacity: 0.16, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false, name: 'Glass'});
+const RT_PATS = {'Foliage': 6, 'Foliage Light': 6, 'Palm Frond': 6, 'Planting': 6, 'Lily Pad': 6, 'Bark': 8, 'Palm Bark': 8, 'Ground Cover': 5};
+const RT_COLOURS = {'Ground Cover': 0x52683a, 'Foliage': 0x3f6b24, 'Foliage Light': 0x5d8a34, 'Planting': 0x46752a, 'Palm Frond': 0x4a7a2c};
 function levelOf(o) { for (let p = o; p; p = p.parent) if (p.userData && p.userData.level) return p.userData.level; return 'site'; }
-function named(o, n) { for (let p = o; p; p = p.parent) if (p.name && p.name.replace(/_/g, ' ').startsWith(n)) return true; return false; }
-const glass = new THREE.MeshStandardMaterial({color: 0xdde8e8, metalness: 0.1, roughness: 0.02, transparent: true, opacity: 0.2, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false, name: 'Glass'});
 function onModel(gltf) {
   gltf.scene.updateMatrixWorld(true);
-  const groups = new Map(); // one mesh per (floor, material): ~100 draw calls instead of ~500
+  model = new THREE.Group();
+  const groups = new Map(); // realtime parts: one mesh per (floor, material)
+  const aniso = renderer.capabilities.getMaxAnisotropy();
   gltf.scene.traverse(o => {
-    if (!o.isMesh || named(o, 'Main Entry Door')) return; // leave the front door open so you can walk in
+    if (!o.isMesh) return;
+    const lv = levelOf(o);
+    o.material.name = o.material.name.replace(/\.\d+$/, ''); // Blender's .001 copies
+    if (o.material.name.startsWith('Baked')) { // full Cycles lighting is in the texture: draw it as is
+      const map = o.material.map; map.anisotropy = aniso;
+      const mesh = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), new THREE.MeshBasicMaterial({map, toneMapped: false}));
+      mesh.userData.level = lv; mesh.geometry.computeBoundsTree();
+      colliders.push(mesh); tagged.push(mesh); model.add(mesh);
+      return;
+    }
     const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
-    const lv = levelOf(o), key = lv + '|' + o.material.uuid;
+    const key = lv + '|' + o.material.name;
     if (!groups.has(key)) groups.set(key, {lv, mat: o.material, geos: []});
     groups.get(key).geos.push(g.index ? g.toNonIndexed() : g);
   });
-  model = new THREE.Group();
   for (const {lv, mat, geos} of groups.values()) {
     let m = mat;
     if (m.name === 'Glass') m = glass;
     else {
-      if (m.transmission > 0) m.transmission = 0; // transmission would re-render the scene every frame
       if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
-      if (COLOURS[m.name]) m.color.setHex(COLOURS[m.name]);
-      if (!m.emissiveIntensity || m.emissive.getHex() === 0) m.envMapIntensity = 0.45; // sky reflections, but no blue wash indoors
-      if (PATS[m.name] && !m.userData.tex) { texture(m, PATS[m.name]); m.userData.tex = 1; }
+      if (m.name === 'Water') { m.transparent = true; m.opacity = 0.85; m.envMapIntensity = 1.5; }
+      if (RT_COLOURS[m.name]) m.color.setHex(RT_COLOURS[m.name]);
+      m.roughness = Math.max(m.roughness, m.name === 'Water' ? 0.05 : 0.8);
+      if (RT_PATS[m.name] && !m.userData.tex) { texture(m, RT_PATS[m.name]); m.userData.tex = 1; }
     }
     const mesh = new THREE.Mesh(mergeGeometries(geos, false), m);
-    const clear = m.transparent;
-    mesh.castShadow = !clear; mesh.receiveShadow = true;
     mesh.userData.level = lv;
     if (m.name !== 'Sheer Curtain') { mesh.geometry.computeBoundsTree(); colliders.push(mesh); }
     tagged.push(mesh); model.add(mesh);
     for (const g of geos) g.dispose();
   }
-  ground.geometry.computeBoundsTree(); colliders.push(ground);
   scene.add(model);
   const c = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
   sun.position.copy(c).addScaledVector(SUN, 60); sun.target.position.copy(c);
-  renderer.shadowMap.needsUpdate = true; wake();
+  wake();
   document.getElementById('load').remove();
 }
-fetchModel().then(buf => new GLTFLoader().parse(buf, '', onModel, onFail)).catch(onFail);
+new GLTFLoader().load(FILE, onModel, ev => {
+  const n = ev.loaded, t = ev.total || n;
+  lb.style.width = Math.min(100, n / t * 100).toFixed(0) + '%';
+  lt.textContent = 'Loading the model… ' + (n / 1048576).toFixed(1) + (ev.total ? ' of ' + (t / 1048576).toFixed(1) : '') + ' MB';
+}, onFail);
 
 setOrbit('front'); tween.dur = 0;
 if (location.hash === '#debug') window.__v = {renderer, scene, camera, controls, THREE, colliders, setWalk, get model() { return model; }};
