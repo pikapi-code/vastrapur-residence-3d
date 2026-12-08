@@ -88,6 +88,9 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, {left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 90});
 scene.add(sun, sun.target);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(140, 64), new THREE.MeshStandardMaterial({color: 0x6b6d63, roughness: 1}));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
+scene.add(ground);
 
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
 const controls = new OrbitControls(camera, canvas);
@@ -100,7 +103,7 @@ controls.maxDistance = 90;
 // Blender (x, y, z-up) to glTF / three (x, z, -y)
 const B = (x, y, z) => new THREE.Vector3(x, z, -y);
 const VIEWS = {
-  front:   {eye: B(15.5, 30, 4.2),  at: B(7.2, 7, 5.6),     fov: 40},
+  front:   {eye: B(9.5, 34, 8.5),   at: B(7.4, 7, 5.4),     fov: 38},
   aerial:  {eye: B(30, 34, 24),     at: B(7.4, 6.5, 4.5),   fov: 40},
   living:  {eye: B(10.0, 8.9, 2.3), at: B(13.2, 12.3, 2.6), fov: 62},
   terrace: {eye: B(9.0, 10.6, 13.4),at: B(1.9, 5.3, 12.6),  fov: 58},
