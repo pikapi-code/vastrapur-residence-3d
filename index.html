@@ -71,9 +71,8 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const canvas = document.getElementById('c');
-// on retina screens the pixel density already smooths edges, so skip costly MSAA there
-const renderer = new THREE.WebGLRenderer({canvas, antialias: devicePixelRatio < 2, alpha: true, powerPreference: 'high-performance'});
-const DPR = Math.min(devicePixelRatio, 1.25);
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true, powerPreference: 'high-performance'});
+const DPR = Math.min(devicePixelRatio, 2);
 renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -255,28 +254,9 @@ function onModel(gltf) {
 }
 
 if (location.hash === '#debug') window.__v = {renderer, scene, camera, controls, THREE, get model() { return model; }};
-// Adaptive resolution: while the view is moving, render at a lower resolution that keeps the
-// frame rate up (tuned live from measured frame times); when it stops, draw one sharp frame.
-let q = 0.7, lastMove = 0, lastT = 0, ema = 16, sharp = true;
-controls.addEventListener('change', () => { lastMove = performance.now(); });
-function setRes(r) { if (Math.abs(renderer.getPixelRatio() - r) > 0.01) { renderer.setPixelRatio(r); renderer.setSize(innerWidth, innerHeight, false); } }
 renderer.setAnimationLoop(now => {
-  const flying = !!tween;
-  stepTween(now);
+  if (tween) { stepTween(now); dirty = true; }
   controls.update(); // fires 'change' while damping settles
-  const moving = flying || now - lastMove < 120;
-  if (moving) {
-    const dt = now - lastT;
-    if (!sharp && dt < 200) {
-      ema = ema * 0.8 + dt * 0.2;
-      if (ema > 24) q = Math.max(0.35, q * 0.9);
-      else if (ema < 15) q = Math.min(1, q * 1.05);
-    }
-    setRes(DPR * q); sharp = false; dirty = true;
-  } else if (!sharp) {
-    setRes(DPR); sharp = true; dirty = true;
-  }
-  lastT = now;
   if (!dirty) return;
   dirty = false;
   renderer.render(scene, camera);
