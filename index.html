@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vastrapur Residence 3D</title>
+<meta name="claude:search" content="An interactive 3D model of a three-storey concrete house with a terrace, gardens and a water body. Orbit, pan and zoom around it, jump to preset views like the front, an aerial, the double-height living room and the terrace pergola, and peel the floors away one at a time to see inside. Like an architect's model viewer or a virtual house tour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap">
+<style>
+/* VOICE everyday, an architect showing a client their house
+   IDEA the architect's presentation model on a plinth: lift floors off, walk the eye around it
+   PICTURE the live 3D model itself, filling the whole screen
+   COLOUR concrete greys and white, black ink, safety yellow on the chosen control only; dusk sky at night
+   TYPE Hanken Grotesk 500 for the title, Hanken Grotesk for everything else
+   LAYOUT model full bleed; title quiet in the top-left corner, controls as a legend strip at the bottom; on a phone the strip stacks */
+:root{color-scheme:light dark;--sky1:light-dark(#eef0ee,#1d2027);--sky2:light-dark(#c9ccc8,#0d0e11);--panel:light-dark(rgba(255,255,255,.92),rgba(24,24,23,.9));--ink:light-dark(#111,#f2f2ef);--mute:light-dark(#555,#a9a9a4);--line:light-dark(#d8d8d4,#3a3a37);--hi:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:linear-gradient(180deg,var(--sky1),var(--sky2));color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(8px)}
+#title{top:16px;left:16px;padding:14px 18px;max-width:min(360px,calc(100% - 32px))}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.05;letter-spacing:-.02em;font-weight:500;margin:0 0 6px}
+#title p{margin:0;color:var(--mute);font-size:14px}
+#bar{left:16px;right:16px;bottom:16px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grp>span{font-size:14px;color:var(--mute);white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.seg button:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+.seg button[aria-pressed=true]{background:var(--hi);color:#111;font-weight:700}
+#help{margin-left:auto;font-size:13px;color:var(--mute)}
+#load{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}
+#load div{width:min(320px,80vw);text-align:center;font-size:15px}
+#load i{display:block;height:4px;background:var(--line);border-radius:2px;margin-top:10px;overflow:hidden}
+#load b{display:block;height:100%;width:0;background:var(--ink);transition:width .2s}
+@media(max-width:760px){#help{display:none}#bar{padding:10px}.seg button{padding:0 11px;font-size:14px}#title{padding:10px 14px}#title p{font-size:13px}}
+@media(max-width:600px){#bar{left:8px;right:8px;bottom:8px;gap:8px}.grp{width:100%}.grp>span{width:100%}.seg{width:100%}.seg button{flex:1 1 auto;padding:0 6px}#title{top:8px;left:8px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="3D model of the house. Drag to orbit, scroll to zoom."></canvas>
+<header id="title" class="panel">
+  <h1>Vastrapur Residence</h1>
+  <p>Ground + 2 floors + terrace, on a 516 m² plot. Drag to look around; peel floors away below.</p>
+</header>
+<div id="load"><div><span id="lt">Loading the model…</span><i><b id="lb"></b></i></div></div>
+<nav id="bar" class="panel" aria-label="Viewer controls">
+  <div class="grp"><span>Show up to</span>
+    <div class="seg" id="floors">
+      <button data-f="GF">Ground</button><button data-f="1F">1st</button><button data-f="2F">2nd</button><button data-f="TF">Terrace</button><button data-f="all" aria-pressed="true">Whole house</button>
+    </div></div>
+  <div class="grp"><span>Go to</span>
+    <div class="seg" id="views">
+      <button data-v="front" aria-pressed="true">Front</button><button data-v="aerial">Aerial</button><button data-v="living">Living room</button><button data-v="terrace">Terrace</button>
+    </div></div>
+  <div id="help">Drag to orbit · right-drag to pan · scroll to zoom</div>
+</nav>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+{
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xf4f1ea, 0x4a4a44, 0.9));
+const sun = new THREE.DirectionalLight(0xfff2de, 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, {left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 90});
+scene.add(sun, sun.target);
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 0.6;
+controls.maxDistance = 90;
+
+// Blender (x, y, z-up) to glTF / three (x, z, -y)
+const B = (x, y, z) => new THREE.Vector3(x, z, -y);
+const VIEWS = {
+  front:   {eye: B(15.5, 30, 4.2),  at: B(7.2, 7, 5.6),     fov: 40},
+  aerial:  {eye: B(30, 34, 24),     at: B(7.4, 6.5, 4.5),   fov: 40},
+  living:  {eye: B(10.0, 8.9, 2.3), at: B(13.2, 12.3, 2.6), fov: 62},
+  terrace: {eye: B(9.0, 10.6, 13.4),at: B(1.9, 5.3, 12.6),  fov: 58},
+};
+const LEVELS = ['GF', '1F', '2F', 'TF'];
+const tagged = [];
+let model = null;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+const ro = new ResizeObserver(resize);
+ro.observe(document.body);
+resize();
+
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let tween = null;
+function goTo(name, instant) {
+  const v = VIEWS[name];
+  const narrow = innerWidth / innerHeight < 0.9;
+  const eye = v.eye.clone();
+  if (narrow && (name === 'front' || name === 'aerial')) eye.sub(v.at).multiplyScalar(1.45).add(v.at);
+  if (instant || reduce) {
+    camera.position.copy(eye); controls.target.copy(v.at); camera.fov = v.fov; camera.updateProjectionMatrix();
+    controls.update(); return;
+  }
+  tween = {t0: performance.now(), dur: 1300, p0: camera.position.clone(), q0: controls.target.clone(), f0: camera.fov, p1: eye, q1: v.at.clone(), f1: v.fov};
+}
+function stepTween(now) {
+  if (!tween) return;
+  let k = Math.min(1, (now - tween.t0) / tween.dur);
+  const e = k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+  camera.position.lerpVectors(tween.p0, tween.p1, e);
+  controls.target.lerpVectors(tween.q0, tween.q1, e);
+  camera.fov = tween.f0 + (tween.f1 - tween.f0) * e;
+  camera.updateProjectionMatrix();
+  if (k >= 1) tween = null;
+}
+controls.addEventListener('start', () => { tween = null; });
+
+function showFloors(f) {
+  const top = f === 'all' ? 99 : LEVELS.indexOf(f);
+  for (const o of tagged) {
+    const lv = o.userData.level;
+    if (lv === 'site') o.visible = true;
+    else if (lv === 'facade') o.visible = f === 'all';
+    else o.visible = LEVELS.indexOf(lv) <= top;
+  }
+}
+
+function press(groupId, btn) {
+  for (const b of document.querySelectorAll('#' + groupId + ' button')) b.setAttribute('aria-pressed', String(b === btn));
+}
+document.getElementById('floors').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  press('floors', b); showFloors(b.dataset.f);
+});
+document.getElementById('views').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  press('views', b); goTo(b.dataset.v);
+});
+
+goTo('front', true);
+
+const lt = document.getElementById('lt'), lb = document.getElementById('lb');
+const TOTAL = 3229740;
+// house.json = {gltf: glTF JSON, bin: base64 of its binary buffer}; rebuilt into a GLB in memory
+async function fetchModel() {
+  const res = await fetch('house.json');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const t = +res.headers.get('Content-Length') || TOTAL;
+  const reader = res.body.getReader(); const parts = []; let n = 0;
+  for (;;) {
+    const {done, value} = await reader.read(); if (done) break;
+    parts.push(value); n += value.length; onProgress({loaded: n, total: Math.max(t, n)});
+  }
+  const data = JSON.parse(await new Blob(parts).text());
+  const raw = atob(data.bin), bin = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
+  let js = new TextEncoder().encode(JSON.stringify(data.gltf));
+  const jl = (js.length + 3) & ~3, bl = (bin.length + 3) & ~3;
+  const glb = new Uint8Array(12 + 8 + jl + 8 + bl), dv = new DataView(glb.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, glb.length, true);
+  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4E4F534A, true);
+  glb.fill(0x20, 20, 20 + jl); glb.set(js, 20);
+  dv.setUint32(20 + jl, bl, true); dv.setUint32(24 + jl, 0x004E4942, true); glb.set(bin, 28 + jl);
+  return glb.buffer;
+}
+function onProgress(ev) {
+  const n = ev.loaded, t = ev.total || TOTAL;
+  lb.style.width = Math.min(100, n / t * 100).toFixed(0) + '%';
+  lt.textContent = 'Loading the model… ' + (n / 1048576).toFixed(1) + ' of ' + (t / 1048576).toFixed(1) + ' MB';
+}
+fetchModel().then(buf => new GLTFLoader().parse(buf, '', onModel, onFail)).catch(onFail);
+function onFail(err) {
+  lt.textContent = 'The model could not load. Reload the page to try again.';
+  console.error(err);
+}
+function onModel(gltf) {
+  model = gltf.scene;
+  model.traverse(o => {
+    if (o.userData && o.userData.level) tagged.push(o);
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    let clear = false;
+    for (const m of mats) {
+      if (m.transparent || m.opacity < 1) { clear = true; m.depthWrite = false; }
+      if (m.name === 'Glass') { m.side = THREE.DoubleSide; m.envMapIntensity = 1.4; }
+      if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; clear = true; }
+    }
+    o.castShadow = !clear;
+    o.receiveShadow = true;
+  });
+  // objects inherit their parent's level when only the parent is tagged
+  model.traverse(o => { if (!o.userData.level && o.parent && o.parent.userData.level) { o.userData.level = o.parent.userData.level; tagged.push(o); } });
+  scene.add(model);
+  const box = new THREE.Box3().setFromObject(model);
+  const c = box.getCenter(new THREE.Vector3());
+  sun.position.set(c.x - 18, 30, c.z + 22);
+  sun.target.position.copy(c);
+  document.getElementById('load').remove();
+}
+
+renderer.setAnimationLoop(now => {
+  stepTween(now);
+  controls.update();
+  renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
