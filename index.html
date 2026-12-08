@@ -46,9 +46,15 @@ body.walk #pad{display:grid}
 #load div{width:min(320px,80vw);text-align:center;font-size:15px;color:#111}
 #load i{display:block;height:4px;background:rgba(0,0,0,.15);border-radius:2px;margin-top:10px;overflow:hidden}
 #load b{display:block;height:100%;width:0;background:#111;transition:width .2s}
+#joy{position:fixed;left:20px;bottom:96px;width:124px;height:124px;border-radius:50%;background:rgba(20,20,20,.28);border:2px solid rgba(255,255,255,.75);display:none;touch-action:none;backdrop-filter:blur(4px)}
+#joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+body.walk.touch #joy{display:block}
+body.touch #pad{display:none!important}
+#hint{display:none;margin-top:4px!important;font-size:13px!important}
+body.walk.touch #hint{display:block}
 @media(max-width:900px){#help{display:none}}
 @media(max-width:760px){#bar{padding:10px}.seg button{padding:0 11px;font-size:14px}#title{padding:10px 14px}#title p{font-size:13px}#pad{bottom:auto;top:96px}}
-@media(max-width:600px){#bar{left:8px;right:8px;bottom:8px;gap:8px}.grp{width:100%}.grp>span{width:100%}.seg,select{width:100%}.seg button{flex:1 1 auto;padding:0 6px}#title{top:8px;left:8px}#title p:not(#where){display:none}#pad{right:8px;top:auto;bottom:250px}}
+@media(max-width:600px){#bar{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));padding:8px;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#bar::-webkit-scrollbar{display:none}.grp{flex:none}.grp>span{display:none}.grp:has(select){order:-1}.seg{flex-wrap:nowrap}.seg button{padding:0 12px;font-size:14px}select{width:200px;font-size:16px}#title{top:max(8px,env(safe-area-inset-top));left:8px;padding:8px 12px}h1{font-size:20px;margin:0 0 2px}#title p:not(#where):not(#hint){display:none}#where{margin-top:0!important}#pad{right:8px;top:auto;bottom:84px}#joy{bottom:84px}}
 </style>
 </head>
 <body>
@@ -57,7 +63,9 @@ body.walk #pad{display:grid}
   <h1>Vastrapur Residence</h1>
   <p>Ground + 2 floors + terrace, on a 516 m² plot. Orbit around it, peel floors away, or pick a room to walk inside.</p>
   <p id="where">Outside, front garden</p>
+  <p id="hint">Drag to look around. Walk with the joystick, or double-tap a spot to go there.</p>
 </header>
+<div id="joy" aria-label="Walk joystick"><i></i></div>
 <div id="load"><div><span id="lt">Loading the model…</span><i><b id="lb"></b></i></div></div>
 <div id="pad" class="panel" aria-label="Walk controls">
   <span></span><button id="fw" aria-label="Walk forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><span></span>
@@ -94,6 +102,9 @@ THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 const canvas = document.getElementById('c');
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', TOUCH);
+const SMALL_GPU = TOUCH || Math.min(screen.width, screen.height) < 700; // phones and tablets
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -121,7 +132,7 @@ scene.environment = pmrem.fromScene(envScene).texture;
 scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b6152, 0.75));
 const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.setScalar(SMALL_GPU ? 2048 : 4096);
 sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.025; sun.shadow.radius = 3;
 Object.assign(sun.shadow.camera, {left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 120});
 scene.add(sun, sun.target);
@@ -131,7 +142,7 @@ const GLSL = `
 varying vec3 vWP; varying vec3 vWN;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
-float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<OCT;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}
 float tiles(vec2 uv, vec2 sz, float gw){vec2 g=uv/sz, id=floor(g), fr=fract(g)*sz; float j=min(min(fr.x,sz.x-fr.x),min(fr.y,sz.y-fr.y)); return mix(.5,1.,smoothstep(0.,gw,j))*(.9+.2*h2(id));}
 float pat(){
   vec3 n=normalize(vWN), a=abs(n); vec3 p=vWP; bool up=a.y>a.x&&a.y>a.z;
@@ -166,7 +177,7 @@ function texture(m, id) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=mat3(modelMatrix)*objectNormal;');
-    sh.fragmentShader = '#define PAT ' + id + '\n' + sh.fragmentShader
+    sh.fragmentShader = '#define PAT ' + id + '\n#define OCT ' + (SMALL_GPU ? 3 : 4) + '\n' + sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + GLSL)
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pv=pat(); diffuseColor.rgb*=pv;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(1.25-.3*pv),0.,1.);');
@@ -197,9 +208,9 @@ const OUTSIDE = {
 };
 const ROOMS = [ // eye and what it looks at, in Blender metres (eye heights are snapped to the floor on arrival)
   ['Ground floor', [['vest', 'Entry steps and water body', [-1.4, 12.5, 1.6], [4.0, 12.5, 2.2]], ['living', 'Living room', [9.2, 9.3, 2.2], [12.1, 11.0, 1.2]],
-    ['dining', 'Dining', [10.4, 2.3, 2.2], [11.98, 5.93, 1.3]], ['informal', 'Informal living', [9.0, 9.3, 2.2], [6.8, 6.0, 1.2]], ['bed1', 'Bedroom 1', [4.8, 3.7, 2.2], [1.4, 5.8, 1.1]]]],
+    ['dining', 'Dining', [10.4, 2.3, 2.2], [11.98, 5.93, 1.3]], ['informal', 'Informal living', [9.0, 9.3, 2.2], [6.8, 6.0, 1.2]], ['bed1', 'Bedroom 1', [3.3, 4.2, 2.2], [1.0, 6.3, 1.0]]]],
   ['First floor', [['theatre', 'Home theatre', [12.6, 5.3, 5.85], [9.75, 6.4, 5.4]], ['bed2', 'Bedroom 2', [2.8, 7.1, 5.85], [1.35, 5.8, 4.8]],
-    ['guest', 'Guest bedroom', [8.4, 4.3, 5.85], [10.65, 1.48, 4.8]]]],
+    ['guest', 'Guest bedroom', [12.8, 4.0, 5.85], [10.6, 1.2, 4.7]]]],
   ['Second floor', [['reading', 'Reading area', [3.8, 4.9, 9.5], [6.4, 6.0, 8.6]], ['bed3', 'Bedroom 3', [3.8, 4.9, 9.5], [1.35, 6.2, 8.5]], ['bed4', 'Bedroom 4', [10.8, 4.7, 9.5], [13.4, 6.7, 8.5]]]],
   ['Terrace', [['hall', 'Terrace hall', [6.0, 4.1, 13.15], [5.5, 6.35, 12.1]], ['pergola', 'Terrace and pergola', [4.0, 8.7, 13.15], [1.7, 5.3, 12.4]]]],
 ];
@@ -216,7 +227,9 @@ controls.addEventListener('change', wake);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); wake();
+  camera.aspect = innerWidth / innerHeight;
+  if (mode === 'walk' && !tween) camera.fov = walkFov();
+  camera.updateProjectionMatrix(); wake();
 }
 const ro = new ResizeObserver(resize); ro.observe(document.body); resize();
 
@@ -252,8 +265,12 @@ function setOrbit(name) {
   if (innerWidth / innerHeight < 0.9 && name !== 'path') eye.sub(v.at).multiplyScalar(1.45).add(v.at);
   fly(eye, v.at, v.fov);
 }
-let yaw = 0, pitch = 0;
-function aimFromCamera() { const d = camera.getWorldDirection(new THREE.Vector3()); yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)); }
+let yaw = 0, pitch = 0, tYaw = 0, tPitch = 0; // t* = where the drag wants to look; yaw/pitch ease toward it
+function walkFov() { // ~80 degrees across, whatever the screen shape
+  const a = innerWidth / innerHeight;
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(40)) / a)), 55, 95);
+}
+function aimFromCamera() { const d = camera.getWorldDirection(new THREE.Vector3()); yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)); tYaw = yaw; tPitch = pitch; }
 function applyAim() { camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')); wake(); }
 function setWalk(id) {
   const r = ROOM[id];
@@ -262,7 +279,7 @@ function setWalk(id) {
   roomSel.value = id; roomSel.classList.add('on');
   where.textContent = 'Inside: ' + r.name;
   help.textContent = 'Drag to look · W A S D or arrow keys to walk · double-click a spot to go there';
-  fly(r.eye, r.at, 70, () => { aimFromCamera(); settle(true); });
+  fly(r.eye, r.at, walkFov(), () => { aimFromCamera(); settle(true); });
 }
 
 // ---- floor toggles
@@ -307,22 +324,42 @@ for (const [id, k] of [['fw', 'w'], ['bk', 's'], ['tl', 'q'], ['tr', 'e']]) {
   b.addEventListener('pointerdown', e => { padHeld.add(k); b.setPointerCapture(e.pointerId); });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => padHeld.delete(k));
 }
+const joy = document.getElementById('joy'), knob = joy.firstElementChild, stick = {x: 0, y: 0};
+let joyId = null;
+function joyMove(e) {
+  const r = joy.getBoundingClientRect(), R = r.width / 2 - 14;
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const m = Math.hypot(dx, dy); if (m > R) { dx *= R / m; dy *= R / m; }
+  stick.x = dx / R; stick.y = -dy / R;
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+}
+joy.addEventListener('pointerdown', e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); e.preventDefault(); });
+joy.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) joy.addEventListener(ev, () => { joyId = null; stick.x = stick.y = 0; knob.style.transform = ''; });
 let drag = null, lastTap = 0;
-canvas.addEventListener('pointerdown', e => { if (mode === 'walk') { drag = {x: e.clientX, y: e.clientY, moved: 0}; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointerdown', e => { if (mode === 'walk' && !drag) { drag = {id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0}; canvas.setPointerCapture(e.pointerId); } });
 canvas.addEventListener('pointermove', e => {
-  if (!drag || mode !== 'walk' || tween) return;
+  if (!drag || drag.id !== e.pointerId || mode !== 'walk' || tween) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
-  yaw += dx * 0.0042; pitch = THREE.MathUtils.clamp(pitch + dy * 0.0042, -1.35, 1.35); applyAim();
+  const k = (TOUCH ? 0.006 : 0.0042) * camera.fov / 70;
+  tYaw += dx * k; tPitch = THREE.MathUtils.clamp(tPitch + dy * k, -1.35, 1.35); wake();
 });
+canvas.addEventListener('pointercancel', () => { drag = null; });
 canvas.addEventListener('pointerup', e => {
-  if (!drag || mode !== 'walk') return;
+  if (!drag || drag.id !== e.pointerId || mode !== 'walk') return;
   const tap = drag.moved < 6; drag = null;
   if (!tap) return;
   const now = performance.now();
   if (now - lastTap < 320) goToPoint(e.clientX, e.clientY);
   lastTap = now;
 });
-canvas.addEventListener('dblclick', e => { if (mode === 'orbit') walkFromOrbit(e.clientX, e.clientY); });
+canvas.addEventListener('dblclick', e => { if (mode === 'orbit' && !TOUCH) walkFromOrbit(e.clientX, e.clientY); });
+let oTap = null;
+canvas.addEventListener('pointerdown', e => { if (mode === 'orbit' && TOUCH) oTap = {x: e.clientX, y: e.clientY, t: performance.now()}; });
+canvas.addEventListener('pointerup', e => {
+  if (mode !== 'orbit' || !TOUCH || !oTap || Math.hypot(e.clientX - oTap.x, e.clientY - oTap.y) > 10 || performance.now() - oTap.t > 300) return;
+  const now = performance.now(); if (now - lastTap < 320) walkFromOrbit(e.clientX, e.clientY); lastTap = now;
+});
 function pick(x, y) {
   ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); ray.far = 200;
   return ray.intersectObjects(colliders.filter(o => o.visible), false)[0];
@@ -346,19 +383,24 @@ function walkFromOrbit(x, y) { // double-click a floor from outside to step in t
   const d = p.clone().sub(camera.position).setY(0).normalize();
   mode = 'walk'; document.body.classList.add('walk'); controls.enabled = false; press('views', null);
   where.textContent = 'Inside: walking'; help.textContent = 'Drag to look · W A S D or arrow keys to walk · double-click a spot to go there';
-  fly(p, p.clone().add(d), 70, () => { aimFromCamera(); settle(true); });
+  fly(p, p.clone().add(d), walkFov(), () => { aimFromCamera(); settle(true); });
 }
 const fwd = new THREE.Vector3(), side = new THREE.Vector3(), mv = new THREE.Vector3();
 function walkStep(dt) {
   const on = k => keys.has(k) || padHeld.has(k);
   let turn = (on('arrowleft') || on('q') ? 1 : 0) - (on('arrowright') || on('e') ? 1 : 0);
-  let f = (on('w') || on('arrowup') ? 1 : 0) - (on('s') || on('arrowdown') ? 1 : 0);
-  let s = (on('d') ? 1 : 0) - (on('a') ? 1 : 0);
-  if (turn) { yaw += turn * 1.6 * dt; applyAim(); }
+  let f = (on('w') || on('arrowup') ? 1 : 0) - (on('s') || on('arrowdown') ? 1 : 0) + stick.y;
+  let s = (on('d') ? 1 : 0) - (on('a') ? 1 : 0) + stick.x;
+  if (Math.hypot(f, s) < 0.12) f = s = 0; // joystick dead zone
+  if (turn) tYaw += turn * 1.6 * dt;
+  if (Math.abs(tYaw - yaw) > 1e-4 || Math.abs(tPitch - pitch) > 1e-4) {
+    const e = Math.min(1, dt * 16); yaw += (tYaw - yaw) * e; pitch += (tPitch - pitch) * e; applyAim();
+  }
   if (f || s) {
     fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); side.set(-fwd.z, 0, fwd.x);
+    const amt = Math.min(1, Math.hypot(f, s));
     mv.copy(fwd).multiplyScalar(f).addScaledVector(side, s).normalize();
-    const step = (on('shift') ? 3.6 : 1.8) * dt;
+    const step = (on('shift') ? 3.6 : 1.8) * amt * dt;
     const knee = camera.position.clone(); knee.y = (eyeY ?? camera.position.y) - EYE + 0.55;
     const blocked = hit(knee, mv, step + 0.35) || hit(camera.position, mv, step + 0.35);
     if (!blocked) { camera.position.addScaledVector(mv, step); settle(false); wake(); }
