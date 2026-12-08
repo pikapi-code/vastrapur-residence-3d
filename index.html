@@ -253,6 +253,7 @@ function onModel(gltf) {
   document.getElementById('load').remove();
 }
 
+if (location.hash === '#debug') window.__v = {renderer, scene, camera, controls, THREE, get model() { return model; }};
 renderer.setAnimationLoop(now => {
   const moving = !!tween;
   stepTween(now);
