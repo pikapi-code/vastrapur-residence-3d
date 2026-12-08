@@ -1,2 +1,4 @@
 *.glb
+!house.glb
+!house_m.glb
 .DS_Store

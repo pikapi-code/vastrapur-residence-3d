@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vastrapur Residence 3D</title>
+<meta name="claude:search" content="An interactive 3D model of a three-storey concrete house with a terrace, gardens and a water body, under a real sky. Orbit around it from outside, peel the floors away, or walk inside room by room: drag to look, use the keys or on-screen buttons to walk, and climb the stairs. Like an architect's virtual house tour or a first-person walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap">
+<style>
+/* VOICE everyday, an architect showing a client their house
+   IDEA the architect's presentation model you can also step inside, like a site visit
+   PICTURE the live 3D house under a real sky, filling the whole screen
+   COLOUR concrete greys and white, black ink, safety yellow on the chosen control only
+   TYPE Hanken Grotesk 500 for the title, Hanken Grotesk for everything else
+   LAYOUT model full bleed; title quiet top-left, controls as a legend strip at the bottom, walk pad bottom-right; on a phone the strip stacks */
+:root{color-scheme:light dark;--panel:light-dark(rgba(255,255,255,.92),rgba(24,24,23,.9));--ink:light-dark(#111,#f2f2ef);--mute:light-dark(#555,#a9a9a4);--line:light-dark(#d8d8d4,#3a3a37);--hi:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#9fb6c9;color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;backdrop-filter:blur(8px)}
+#title{top:16px;left:16px;padding:14px 18px;max-width:min(360px,calc(100% - 32px))}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.05;letter-spacing:-.02em;font-weight:500;margin:0 0 6px}
+#title p{margin:0;color:var(--mute);font-size:14px}
+#where{margin-top:8px!important;color:var(--ink)!important;font-weight:700}
+#bar{left:16px;right:16px;bottom:16px;padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.grp{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grp>span{font-size:14px;color:var(--mute);white-space:nowrap}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button:hover,#pad button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--ink);outline-offset:-3px}
+.seg button[aria-pressed=true]{background:var(--hi);color:#111;font-weight:700}
+select{font:inherit;font-size:16px;min-height:44px;padding:0 36px 0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+select.on{background:var(--hi);color:#111;font-weight:700;border-color:#111}
+#help{margin-left:auto;font-size:13px;color:var(--mute);max-width:340px}
+#pad{right:16px;bottom:96px;padding:8px;display:none;grid-template-columns:repeat(3,48px);gap:4px}
+body.walk #pad{display:grid}
+#pad button{width:48px;height:48px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);cursor:pointer;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none}
+#pad button svg{width:22px;height:22px}
+#pad .wide{grid-column:span 3;width:auto;font:inherit;font-size:14px}
+#load{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}
+#load div{width:min(320px,80vw);text-align:center;font-size:15px;color:#111}
+#load i{display:block;height:4px;background:rgba(0,0,0,.15);border-radius:2px;margin-top:10px;overflow:hidden}
+#load b{display:block;height:100%;width:0;background:#111;transition:width .2s}
+#joy{position:fixed;left:20px;bottom:96px;width:124px;height:124px;border-radius:50%;background:rgba(20,20,20,.28);border:2px solid rgba(255,255,255,.75);display:none;touch-action:none;backdrop-filter:blur(4px)}
+#joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35);pointer-events:none}
+body.walk.touch #joy{display:block}
+body.touch #pad{display:none!important}
+#hint{display:none;margin-top:4px!important;font-size:13px!important}
+body.walk.touch #hint{display:block}
+@media(max-width:900px){#help{display:none}}
+@media(max-width:760px){#bar{padding:10px}.seg button{padding:0 11px;font-size:14px}#title{padding:10px 14px}#title p{font-size:13px}#pad{bottom:auto;top:96px}}
+@media(max-width:600px){#bar{left:8px;right:8px;bottom:max(8px,env(safe-area-inset-bottom));padding:8px;gap:8px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}#bar::-webkit-scrollbar{display:none}.grp{flex:none}.grp>span{display:none}.grp:has(select){order:-1}.seg{flex-wrap:nowrap}.seg button{padding:0 12px;font-size:14px}select{width:200px;font-size:16px}#title{top:max(8px,env(safe-area-inset-top));left:8px;padding:8px 12px}h1{font-size:20px;margin:0 0 2px}#title p:not(#where):not(#hint){display:none}#where{margin-top:0!important}#pad{right:8px;top:auto;bottom:84px}#joy{bottom:84px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="3D model of the house"></canvas>
+<header id="title" class="panel">
+  <h1>Vastrapur Residence</h1>
+  <p>Ground + 2 floors + terrace, on a 516 m² plot. Orbit around it, peel floors away, or pick a room to walk inside.</p>
+  <p id="where">Outside, front garden</p>
+  <p id="hint">Drag to look around. Walk with the joystick, or double-tap a spot to go there.</p>
+</header>
+<div id="joy" aria-label="Walk joystick"><i></i></div>
+<div id="load"><div><span id="lt">Loading the model…</span><i><b id="lb"></b></i></div></div>
+<div id="pad" class="panel" aria-label="Walk controls">
+  <span></span><button id="fw" aria-label="Walk forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><span></span>
+  <button id="tl" aria-label="Turn left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+  <button id="bk" aria-label="Walk back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></button>
+  <button id="tr" aria-label="Turn right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+  <button id="out" class="wide">Step outside</button>
+</div>
+<nav id="bar" class="panel" aria-label="Viewer controls">
+  <div class="grp"><span>Show up to</span>
+    <div class="seg" id="floors">
+      <button data-f="GF">Ground</button><button data-f="1F">1st</button><button data-f="2F">2nd</button><button data-f="TF">Terrace</button><button data-f="all" aria-pressed="true">Whole house</button>
+    </div></div>
+  <div class="grp"><span>Outside</span>
+    <div class="seg" id="views">
+      <button data-v="front" aria-pressed="true">Front</button><button data-v="path">Garden path</button><button data-v="aerial">Aerial</button>
+    </div></div>
+  <div class="grp"><span>Walk inside</span>
+    <select id="room" aria-label="Choose a room to walk into"></select></div>
+  <div id="help">Drag to orbit · right-drag to pan · scroll to zoom</div>
+</nav>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {Sky} from 'three/addons/objects/Sky.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {computeBoundsTree, acceleratedRaycast} from 'three-mesh-bvh';
+{
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
+
+const canvas = document.getElementById('c');
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('touch', TOUCH);
+const SMALL_GPU = TOUCH || Math.min(screen.width, screen.height) < 700; // phones and tablets
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.62;
+// lighting and shadows of the house are baked in Blender Cycles; only trees, glass and water are lit live
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+const B = (x, y, z) => new THREE.Vector3(x, z, -y); // Blender (z up) to three (y up)
+
+// ---- sky, sun and matching reflections
+const SUN = new THREE.Vector3(-0.6824, 0.6157, -0.394); // same sun as the Cycles bake
+function makeSky(scale) {
+  const s = new Sky(); s.scale.setScalar(scale);
+  const u = s.material.uniforms;
+  u.turbidity.value = 3.2; u.rayleigh.value = 1.1; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.82;
+  u.sunPosition.value.copy(SUN);
+  return s;
+}
+scene.add(makeSky(900));
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene(); envScene.add(makeSky(10));
+scene.environment = pmrem.fromScene(envScene).texture;
+scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b6152, 0.75));
+const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
+scene.add(sun, sun.target);
+
+// ---- procedural surface detail, projected from world position (the model has no UV maps)
+const GLSL = `
+varying vec3 vWP; varying vec3 vWN;
+float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<OCT;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}
+float tiles(vec2 uv, vec2 sz, float gw){vec2 g=uv/sz, id=floor(g), fr=fract(g)*sz; float j=min(min(fr.x,sz.x-fr.x),min(fr.y,sz.y-fr.y)); return mix(.5,1.,smoothstep(0.,gw,j))*(.9+.2*h2(id));}
+float pat(){
+  vec3 n=normalize(vWN), a=abs(n); vec3 p=vWP; bool up=a.y>a.x&&a.y>a.z;
+  vec2 uv= up? p.xz : (a.x>a.z? vec2(p.z,p.y) : vec2(p.x,p.y));
+#if PAT==1
+  if(up) return .82+.3*fbm(uv*1.3)*(.8+.4*fbm(uv*14.));
+  float r=floor(uv.y/.15), t=fract(uv.y/.15), b=floor(uv.x/2.4+h2(vec2(r,1.))*3.);
+  float seam=mix(.62,1.,smoothstep(0.,.06,t)*smoothstep(1.,.94,t));
+  return (.8+.3*h2(vec2(r,b)))*(.85+.3*fbm(vec2(uv.x*1.1,uv.y*28.)))*seam*(.9+.2*fbm(uv*7.));
+#elif PAT==2
+  return tiles(uv, vec2(1.2,.6), .004)*(.92+.14*fbm(uv*2.2));
+#elif PAT==3
+  float r=floor(uv.y/.14); float x=uv.x+h2(vec2(r,3.))*2.;
+  float j=min(fract(uv.y/.14),1.-fract(uv.y/.14)); float e=fract(x/1.8);
+  return mix(.45,1.,smoothstep(0.,.05,j))*mix(.55,1.,smoothstep(0.,.004,min(e,1.-e)))*(.8+.3*h2(vec2(r,floor(x/1.8))))*(.8+.35*fbm(vec2(x*1.5,uv.y*40.)));
+#elif PAT==4
+  return tiles(uv, vec2(.6,.6), .008)*(.88+.2*fbm(uv*3.));
+#elif PAT==5
+  return (.7+.55*fbm(uv*.4))*(.8+.35*fbm(uv*11.));
+#elif PAT==6
+  return .55+.9*fbm(p.xz*2.2+p.y*1.7);
+#elif PAT==7
+  return .95+.08*fbm(uv*1.6);
+#elif PAT==8
+  return .78+.4*fbm(vec2(uv.x*1.6,uv.y*30.)+vec2(uv.y*.5,0.));
+#else
+  return 1.;
+#endif
+}`;
+function texture(m, id) {
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=mat3(modelMatrix)*objectNormal;');
+    sh.fragmentShader = '#define PAT ' + id + '\n#define OCT ' + (SMALL_GPU ? 3 : 4) + '\n' + sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat pv=pat(); diffuseColor.rgb*=pv;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor*(1.25-.3*pv),0.,1.);');
+  };
+  m.customProgramCacheKey = () => 'pat' + id;
+  m.needsUpdate = true;
+}
+const PATS = {'Concrete Grey': 1, 'Plinth Dark': 1, 'Floor Stone': 2, 'Stone Top': 2, 'Deck Wood': 3, 'Wood Soffit': 3, 'Paving': 4,
+  'Grass': 5, 'Soil': 5, 'Foliage': 6, 'Foliage Light': 6, 'Palm Frond': 6, 'Planting': 6, 'Lily Pad': 6,
+  'Interior Plaster': 7, 'Neighbour Plaster': 7, 'Walnut': 8, 'Oak': 8, 'Bark': 8, 'Palm Bark': 8};
+const COLOURS = {'Interior Plaster': 0xcfc6b8, 'Floor Stone': 0xa89d8c, 'Concrete Grey': 0x5a5a55, 'Plinth Dark': 0x3c3c39, 'Grass': 0x4f6a2c, 'Paving': 0xb4b0a6, 'Deck Wood': 0x8a5a36, 'Wood Soffit': 0x9a6a40};
+
+
+
+// ---- camera, orbit controls and the places to go
+const camera = new THREE.PerspectiveCamera(40, 1, 0.06, 1400);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495; controls.minDistance = 0.6; controls.maxDistance = 90;
+
+const OUTSIDE = {
+  front:  {name: 'Outside, front garden', eye: B(11, 46, 10), at: B(7.4, 7, 5.6), fov: 38},
+  path:   {name: 'Outside, garden path', eye: B(6.4, 19.5, 1.7), at: B(7.4, 8, 4.4), fov: 55},
+  aerial: {name: 'Outside, aerial view', eye: B(30, 34, 24), at: B(7.4, 6.5, 4.5), fov: 40},
+};
+const ROOMS = [ // eye and what it looks at, in Blender metres (eye heights are snapped to the floor on arrival)
+  ['Ground floor', [['vest', 'Entry steps and water body', [-1.4, 12.5, 1.6], [4.0, 12.5, 2.2]], ['living', 'Living room', [9.2, 9.3, 2.2], [12.1, 11.0, 1.2]],
+    ['dining', 'Dining', [10.4, 2.3, 2.2], [11.98, 5.93, 1.3]], ['informal', 'Informal living', [9.0, 9.3, 2.2], [6.8, 6.0, 1.2]], ['bed1', 'Bedroom 1', [3.3, 4.2, 2.2], [1.0, 6.3, 1.0]]]],
+  ['First floor', [['theatre', 'Home theatre', [12.6, 5.3, 5.85], [9.75, 6.4, 5.4]], ['bed2', 'Bedroom 2', [2.8, 7.1, 5.85], [1.35, 5.8, 4.8]],
+    ['guest', 'Guest bedroom', [12.0, 2.4, 5.85], [10.0, 1.2, 4.6]]]],
+  ['Second floor', [['reading', 'Reading area', [3.8, 4.9, 9.5], [6.4, 6.0, 8.6]], ['bed3', 'Bedroom 3', [3.8, 4.9, 9.5], [1.35, 6.2, 8.5]], ['bed4', 'Bedroom 4', [10.8, 4.7, 9.5], [13.4, 6.7, 8.5]]]],
+  ['Terrace', [['hall', 'Terrace hall', [6.0, 4.1, 13.15], [5.5, 6.35, 12.1]], ['pergola', 'Terrace and pergola', [4.0, 8.7, 13.15], [1.7, 5.3, 12.4]]]],
+];
+const roomSel = document.getElementById('room');
+const ROOM = {};
+roomSel.innerHTML = '<option value="">Choose a room…</option>' + ROOMS.map(([floor, list]) =>
+  '<optgroup label="' + floor + '">' + list.map(([id, name, e, t]) => { ROOM[id] = {name, eye: B(...e), at: B(...t)}; return '<option value="' + id + '">' + name + '</option>'; }).join('') + '</optgroup>').join('');
+
+const LEVELS = ['GF', '1F', '2F', 'TF'];
+const tagged = [], colliders = [];
+let model = null, mode = 'orbit', dirty = true;
+const wake = () => { dirty = true; };
+controls.addEventListener('change', wake);
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  if (mode === 'walk' && !tween) camera.fov = walkFov();
+  camera.updateProjectionMatrix(); wake();
+}
+const ro = new ResizeObserver(resize); ro.observe(document.body); resize();
+
+// ---- camera flights (shared by orbit and walk)
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let tween = null;
+const look = new THREE.Vector3();
+function curTarget() { return mode === 'orbit' ? controls.target.clone() : camera.getWorldDirection(new THREE.Vector3()).add(camera.position); }
+function fly(eye, at, fov, done, instant) {
+  tween = {t0: performance.now(), dur: instant || reduce ? 0 : 1400, p0: camera.position.clone(), q0: curTarget(), f0: camera.fov, p1: eye.clone(), q1: at.clone(), f1: fov, done};
+  wake();
+}
+function stepTween(now) {
+  const k = tween.dur ? Math.min(1, (now - tween.t0) / tween.dur) : 1;
+  const e = k < .5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+  camera.position.lerpVectors(tween.p0, tween.p1, e);
+  look.lerpVectors(tween.q0, tween.q1, e);
+  camera.fov = tween.f0 + (tween.f1 - tween.f0) * e; camera.updateProjectionMatrix();
+  camera.lookAt(look);
+  if (mode === 'orbit') controls.target.copy(look);
+  if (k >= 1) { const d = tween.done; tween = null; d && d(); }
+}
+controls.addEventListener('start', () => { if (mode === 'orbit') tween = null; });
+
+const where = document.getElementById('where'), help = document.getElementById('help');
+function setOrbit(name) {
+  const v = OUTSIDE[name];
+  mode = 'orbit'; document.body.classList.remove('walk'); controls.enabled = true;
+  roomSel.value = ''; roomSel.classList.remove('on');
+  where.textContent = v.name;
+  help.textContent = 'Drag to orbit · right-drag to pan · scroll to zoom';
+  const eye = v.eye.clone();
+  if (innerWidth / innerHeight < 0.9 && name !== 'path') eye.sub(v.at).multiplyScalar(1.45).add(v.at);
+  fly(eye, v.at, v.fov);
+}
+let yaw = 0, pitch = 0, tYaw = 0, tPitch = 0; // t* = where the drag wants to look; yaw/pitch ease toward it
+function walkFov() { // ~80 degrees across, whatever the screen shape
+  const a = innerWidth / innerHeight;
+  return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(40)) / a)), 55, 95);
+}
+function aimFromCamera() { const d = camera.getWorldDirection(new THREE.Vector3()); yaw = Math.atan2(-d.x, -d.z); pitch = Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)); tYaw = yaw; tPitch = pitch; }
+function applyAim() { camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ')); wake(); }
+function setWalk(id) {
+  const r = ROOM[id];
+  showFloors('all'); press('floors', document.querySelector('[data-f=all]')); press('views', null);
+  mode = 'walk'; document.body.classList.add('walk'); controls.enabled = false;
+  roomSel.value = id; roomSel.classList.add('on');
+  where.textContent = 'Inside: ' + r.name;
+  help.textContent = 'Drag to look · W A S D or arrow keys to walk · double-click a spot to go there';
+  fly(r.eye, r.at, walkFov(), () => { aimFromCamera(); settle(true); });
+}
+
+// ---- floor toggles
+function showFloors(f) {
+  const top = f === 'all' ? 99 : LEVELS.indexOf(f);
+  for (const o of tagged) {
+    const lv = o.userData.level;
+    o.visible = lv === 'site' || (lv === 'facade' ? f === 'all' : LEVELS.indexOf(lv) <= top);
+  }
+  wake();
+}
+function press(groupId, btn) { for (const b of document.querySelectorAll('#' + groupId + ' button')) b.setAttribute('aria-pressed', String(b === btn)); }
+document.getElementById('floors').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { press('floors', b); showFloors(b.dataset.f); } });
+document.getElementById('views').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { press('views', b); setOrbit(b.dataset.v); } });
+roomSel.addEventListener('change', () => { if (roomSel.value) setWalk(roomSel.value); canvas.focus(); });
+document.getElementById('out').addEventListener('click', () => { press('views', document.querySelector('[data-v=front]')); setOrbit('front'); });
+
+// ---- walking: look by dragging, move with keys / pad, follow floors and stairs, stop at walls
+const ray = new THREE.Raycaster(); ray.firstHitOnly = true;
+const DOWN = new THREE.Vector3(0, -1, 0), EYE = 1.6;
+function hit(from, dir, far) {
+  ray.set(from, dir); ray.far = far;
+  const h = ray.intersectObjects(colliders.filter(o => o.visible), false)[0];
+  return h || null;
+}
+let eyeY = null;
+function settle(snap) { // find the floor under the eye and stand on it
+  const from = camera.position.clone(); from.y += 0.3;
+  const h = hit(from, DOWN, 4);
+  if (h) { eyeY = h.point.y + EYE; if (snap) camera.position.y = eyeY; }
+}
+const keys = new Set(), padHeld = new Set();
+addEventListener('keydown', e => {
+  if (mode !== 'walk' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase();
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'q', 'e', 'shift'].includes(k)) { keys.add(k); e.preventDefault(); }
+});
+addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => { keys.clear(); padHeld.clear(); });
+for (const [id, k] of [['fw', 'w'], ['bk', 's'], ['tl', 'q'], ['tr', 'e']]) {
+  const b = document.getElementById(id);
+  b.addEventListener('pointerdown', e => { padHeld.add(k); b.setPointerCapture(e.pointerId); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => padHeld.delete(k));
+}
+const joy = document.getElementById('joy'), knob = joy.firstElementChild, stick = {x: 0, y: 0};
+let joyId = null;
+function joyMove(e) {
+  const r = joy.getBoundingClientRect(), R = r.width / 2 - 14;
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const m = Math.hypot(dx, dy); if (m > R) { dx *= R / m; dy *= R / m; }
+  stick.x = dx / R; stick.y = -dy / R;
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+}
+joy.addEventListener('pointerdown', e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyMove(e); e.preventDefault(); });
+joy.addEventListener('pointermove', e => { if (e.pointerId === joyId) joyMove(e); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) joy.addEventListener(ev, () => { joyId = null; stick.x = stick.y = 0; knob.style.transform = ''; });
+let drag = null, lastTap = 0;
+canvas.addEventListener('pointerdown', e => { if (mode === 'walk' && !drag) { drag = {id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0}; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointermove', e => {
+  if (!drag || drag.id !== e.pointerId || mode !== 'walk' || tween) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  const k = (TOUCH ? 0.006 : 0.0042) * camera.fov / 70;
+  tYaw += dx * k; tPitch = THREE.MathUtils.clamp(tPitch + dy * k, -1.35, 1.35); wake();
+});
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointerup', e => {
+  if (!drag || drag.id !== e.pointerId || mode !== 'walk') return;
+  const tap = drag.moved < 6; drag = null;
+  if (!tap) return;
+  const now = performance.now();
+  if (now - lastTap < 320) goToPoint(e.clientX, e.clientY);
+  lastTap = now;
+});
+canvas.addEventListener('dblclick', e => { if (mode === 'orbit' && !TOUCH) walkFromOrbit(e.clientX, e.clientY); });
+let oTap = null;
+canvas.addEventListener('pointerdown', e => { if (mode === 'orbit' && TOUCH) oTap = {x: e.clientX, y: e.clientY, t: performance.now()}; });
+canvas.addEventListener('pointerup', e => {
+  if (mode !== 'orbit' || !TOUCH || !oTap || Math.hypot(e.clientX - oTap.x, e.clientY - oTap.y) > 10 || performance.now() - oTap.t > 300) return;
+  const now = performance.now(); if (now - lastTap < 320) walkFromOrbit(e.clientX, e.clientY); lastTap = now;
+});
+function pick(x, y) {
+  ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); ray.far = 200;
+  return ray.intersectObjects(colliders.filter(o => o.visible), false)[0];
+}
+function destFor(h) {
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+  if (n.y > 0.6) return h.point.clone().add(new THREE.Vector3(0, EYE, 0));
+  const back = ray.ray.direction.clone().setY(0).normalize().multiplyScalar(-0.5);
+  const p = h.point.clone().add(back); p.y = camera.position.y;
+  return p;
+}
+function goToPoint(x, y) {
+  const h = pick(x, y); if (!h) return;
+  const p = destFor(h); const d = camera.getWorldDirection(new THREE.Vector3());
+  fly(p, p.clone().add(d), camera.fov, () => { aimFromCamera(); settle(true); });
+}
+function walkFromOrbit(x, y) { // double-click a floor from outside to step in there
+  const h = pick(x, y); if (!h) return;
+  const n = h.face.normal.clone().transformDirection(h.object.matrixWorld); if (n.y < 0.6) return;
+  const p = h.point.clone().add(new THREE.Vector3(0, EYE, 0));
+  const d = p.clone().sub(camera.position).setY(0).normalize();
+  mode = 'walk'; document.body.classList.add('walk'); controls.enabled = false; press('views', null);
+  where.textContent = 'Inside: walking'; help.textContent = 'Drag to look · W A S D or arrow keys to walk · double-click a spot to go there';
+  fly(p, p.clone().add(d), walkFov(), () => { aimFromCamera(); settle(true); });
+}
+const fwd = new THREE.Vector3(), side = new THREE.Vector3(), mv = new THREE.Vector3();
+function walkStep(dt) {
+  const on = k => keys.has(k) || padHeld.has(k);
+  let turn = (on('arrowleft') || on('q') ? 1 : 0) - (on('arrowright') || on('e') ? 1 : 0);
+  let f = (on('w') || on('arrowup') ? 1 : 0) - (on('s') || on('arrowdown') ? 1 : 0) + stick.y;
+  let s = (on('d') ? 1 : 0) - (on('a') ? 1 : 0) + stick.x;
+  if (Math.hypot(f, s) < 0.12) f = s = 0; // joystick dead zone
+  if (turn) tYaw += turn * 1.6 * dt;
+  if (Math.abs(tYaw - yaw) > 1e-4 || Math.abs(tPitch - pitch) > 1e-4) {
+    const e = Math.min(1, dt * 16); yaw += (tYaw - yaw) * e; pitch += (tPitch - pitch) * e; applyAim();
+  }
+  if (f || s) {
+    fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); side.set(-fwd.z, 0, fwd.x);
+    const amt = Math.min(1, Math.hypot(f, s));
+    mv.copy(fwd).multiplyScalar(f).addScaledVector(side, s).normalize();
+    const step = (on('shift') ? 3.6 : 1.8) * amt * dt;
+    const knee = camera.position.clone(); knee.y = (eyeY ?? camera.position.y) - EYE + 0.55;
+    const blocked = hit(knee, mv, step + 0.35) || hit(camera.position, mv, step + 0.35);
+    if (!blocked) { camera.position.addScaledVector(mv, step); settle(false); wake(); }
+  }
+  if (eyeY !== null && Math.abs(camera.position.y - eyeY) > 0.002) { camera.position.y += (eyeY - camera.position.y) * Math.min(1, dt * 10); wake(); }
+}
+
+// ---- load the baked model (phones get the version with 2048px textures)
+const lt = document.getElementById('lt'), lb = document.getElementById('lb');
+const FILE = SMALL_GPU ? '../house_m.glb' : '../house.glb';
+function onFail(err) { lt.textContent = 'The model could not load. Reload the page to try again.'; console.error(err); }
+const glass = new THREE.MeshStandardMaterial({color: 0xdde8e8, metalness: 0.1, roughness: 0.02, transparent: true, opacity: 0.16, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false, name: 'Glass'});
+const RT_PATS = {'Foliage': 6, 'Foliage Light': 6, 'Palm Frond': 6, 'Planting': 6, 'Lily Pad': 6, 'Bark': 8, 'Palm Bark': 8, 'Ground Cover': 5};
+const RT_COLOURS = {'Ground Cover': 0x52683a, 'Foliage': 0x3f6b24, 'Foliage Light': 0x5d8a34, 'Planting': 0x46752a, 'Palm Frond': 0x4a7a2c};
+function levelOf(o) { for (let p = o; p; p = p.parent) if (p.userData && p.userData.level) return p.userData.level; return 'site'; }
+function onModel(gltf) {
+  gltf.scene.updateMatrixWorld(true);
+  model = new THREE.Group();
+  const groups = new Map(); // realtime parts: one mesh per (floor, material)
+  const aniso = renderer.capabilities.getMaxAnisotropy();
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const lv = levelOf(o);
+    o.material.name = o.material.name.replace(/\.\d+$/, ''); // Blender's .001 copies
+    if (o.material.name.startsWith('Baked')) { // full Cycles lighting is in the texture: draw it as is
+      const map = o.material.map; map.anisotropy = aniso;
+      const mesh = new THREE.Mesh(o.geometry.clone().applyMatrix4(o.matrixWorld), new THREE.MeshBasicMaterial({map, toneMapped: false}));
+      mesh.userData.level = lv; mesh.geometry.computeBoundsTree();
+      colliders.push(mesh); tagged.push(mesh); model.add(mesh);
+      return;
+    }
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const key = lv + '|' + o.material.name;
+    if (!groups.has(key)) groups.set(key, {lv, mat: o.material, geos: []});
+    groups.get(key).geos.push(g.index ? g.toNonIndexed() : g);
+  });
+  for (const {lv, mat, geos} of groups.values()) {
+    let m = mat;
+    if (m.name === 'Glass') m = glass;
+    else {
+      if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; }
+      if (m.name === 'Water') { m.transparent = true; m.opacity = 0.85; m.envMapIntensity = 1.5; }
+      if (RT_COLOURS[m.name]) m.color.setHex(RT_COLOURS[m.name]);
+      m.roughness = Math.max(m.roughness, m.name === 'Water' ? 0.05 : 0.8);
+      if (RT_PATS[m.name] && !m.userData.tex) { texture(m, RT_PATS[m.name]); m.userData.tex = 1; }
+    }
+    const mesh = new THREE.Mesh(mergeGeometries(geos, false), m);
+    mesh.userData.level = lv;
+    if (m.name !== 'Sheer Curtain') { mesh.geometry.computeBoundsTree(); colliders.push(mesh); }
+    tagged.push(mesh); model.add(mesh);
+    for (const g of geos) g.dispose();
+  }
+  scene.add(model);
+  const c = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+  sun.position.copy(c).addScaledVector(SUN, 60); sun.target.position.copy(c);
+  wake();
+  document.getElementById('load').remove();
+}
+new GLTFLoader().load(FILE, onModel, ev => {
+  const n = ev.loaded, t = ev.total || n;
+  lb.style.width = Math.min(100, n / t * 100).toFixed(0) + '%';
+  lt.textContent = 'Loading the model… ' + (n / 1048576).toFixed(1) + (ev.total ? ' of ' + (t / 1048576).toFixed(1) : '') + ' MB';
+}, onFail);
+
+setOrbit('front'); tween.dur = 0;
+if (location.hash === '#debug') window.__v = {renderer, scene, camera, controls, THREE, colliders, setWalk, get model() { return model; }};
+
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (tween) { stepTween(now); dirty = true; }
+  else if (mode === 'walk') walkStep(dt);
+  else controls.update();
+  if (!dirty) return;
+  dirty = false;
+  renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
