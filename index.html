@@ -68,14 +68,17 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const DPR = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(DPR);
 renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // the scene is static: draw shadows once, again only when floors change
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -117,7 +120,12 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  wake();
 }
+// render only when something changes, instead of 60 times a second
+let dirty = true;
+function wake() { dirty = true; }
+controls.addEventListener('change', wake);
 const ro = new ResizeObserver(resize);
 ro.observe(document.body);
 resize();
@@ -133,6 +141,7 @@ function goTo(name, instant) {
     camera.position.copy(eye); controls.target.copy(v.at); camera.fov = v.fov; camera.updateProjectionMatrix();
     controls.update(); return;
   }
+  wake();
   tween = {t0: performance.now(), dur: 1300, p0: camera.position.clone(), q0: controls.target.clone(), f0: camera.fov, p1: eye, q1: v.at.clone(), f1: v.fov};
 }
 function stepTween(now) {
@@ -155,6 +164,7 @@ function showFloors(f) {
     else if (lv === 'facade') o.visible = f === 'all';
     else o.visible = LEVELS.indexOf(lv) <= top;
   }
+  renderer.shadowMap.needsUpdate = true; wake();
 }
 
 function press(groupId, btn) {
@@ -205,34 +215,50 @@ function onFail(err) {
   lt.textContent = 'The model could not load. Reload the page to try again.';
   console.error(err);
 }
+function levelOf(o) { for (let p = o; p; p = p.parent) if (p.userData && p.userData.level) return p.userData.level; return 'site'; }
 function onModel(gltf) {
-  model = gltf.scene;
-  model.traverse(o => {
-    if (o.userData && o.userData.level) tagged.push(o);
+  gltf.scene.updateMatrixWorld(true);
+  // merge the ~500 separate meshes into one mesh per (floor, material): far fewer draw calls
+  const groups = new Map();
+  gltf.scene.traverse(o => {
     if (!o.isMesh) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    let clear = false;
-    for (const m of mats) {
-      if (m.transparent || m.opacity < 1) { clear = true; m.depthWrite = false; }
-      if (m.name === 'Glass') { m.side = THREE.DoubleSide; m.envMapIntensity = 1.4; }
-      if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; clear = true; }
-    }
-    o.castShadow = !clear;
-    o.receiveShadow = true;
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const ng = g.index ? g.toNonIndexed() : g;
+    const key = levelOf(o) + '|' + o.material.uuid;
+    if (!groups.has(key)) groups.set(key, {level: levelOf(o), mat: o.material, geos: []});
+    groups.get(key).geos.push(ng);
   });
-  // objects inherit their parent's level when only the parent is tagged
-  model.traverse(o => { if (!o.userData.level && o.parent && o.parent.userData.level) { o.userData.level = o.parent.userData.level; tagged.push(o); } });
+  model = new THREE.Group();
+  for (const {level, mat: m, geos} of groups.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos, false), m);
+    let clear = m.transparent || m.opacity < 1;
+    if (clear) m.depthWrite = false;
+    if (m.name === 'Glass') { m.side = THREE.DoubleSide; m.envMapIntensity = 1.4; }
+    if (m.name === 'Sheer Curtain') { m.transparent = true; m.opacity = 0.35; m.depthWrite = false; clear = true; }
+    mesh.castShadow = !clear;
+    mesh.receiveShadow = true;
+    mesh.userData.level = level;
+    tagged.push(mesh); model.add(mesh);
+    for (const g of geos) g.dispose();
+  }
   scene.add(model);
   const box = new THREE.Box3().setFromObject(model);
   const c = box.getCenter(new THREE.Vector3());
   sun.position.set(c.x - 18, 30, c.z + 22);
   sun.target.position.copy(c);
+  renderer.shadowMap.needsUpdate = true; wake();
   document.getElementById('load').remove();
 }
 
 renderer.setAnimationLoop(now => {
+  const moving = !!tween;
   stepTween(now);
-  controls.update();
+  controls.update(); // fires 'change' while damping settles
+  if (moving) dirty = true;
+  if (!dirty) return;
+  dirty = false;
   renderer.render(scene, camera);
 });
 }
